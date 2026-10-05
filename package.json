@@ -6,6 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "notifications:worker": "tsx src/backend/notification-worker.ts",
+    "test:notifications": "jest --runInBand notifications.test.ts",
+    "test:e2e": "playwright test",
     "lint": "eslint",
     "test": "jest --verbose",
     "test:watch": "jest --watch",
@@ -76,6 +79,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4",
     "@types/bcryptjs": "^2.4.6",
     "@types/jest": "^30.0.0",

@@ -1,16 +1,16 @@
-import { useState } from 'react';
-import { Plus, Search, Filter, MoreVertical, Pill, Calendar, Clock, Package, Minus, History, X, Check } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { Search, MoreVertical, Pill, Clock, CalendarDays, History, Mic, Plus } from 'lucide-react';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Label } from '@/components/ui/label';
 import { Medication, MedicationLog } from '@/types/medication';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { format, isToday, isYesterday } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import { PaginationArrows } from '@/components/PaginationArrows';
 
 interface MedicationListProps {
   medications: Medication[];
@@ -31,9 +32,10 @@ interface MedicationListProps {
   onEdit: (medication: Medication) => void;
   onDelete: (id: string) => void;
   onToggleActive: (id: string) => void;
-  onUpdateStock: (medication: Medication) => void;
   action?: React.ReactNode;
 }
+
+const ITEMS_PER_PAGE = 6;
 
 const statusConfig = {
   taken: { label: 'Tomada', color: 'text-green-600', bg: 'bg-green-50 border-green-200' },
@@ -42,31 +44,55 @@ const statusConfig = {
   pending: { label: 'Pendente', color: 'text-blue-600', bg: 'bg-blue-50 border-blue-200' },
 };
 
-export function MedicationList({ medications, logs, onEdit, onDelete, onToggleActive, onUpdateStock, action }: MedicationListProps) {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [stockDialogMed, setStockDialogMed] = useState<Medication | null>(null);
-  const [stockValue, setStockValue] = useState('');
-  const [historyDialogMed, setHistoryDialogMed] = useState<Medication | null>(null);
+function getMedicationTypeLabel(type: Medication['medicationType']) {
+  return type === 'GOTA' ? 'Gota' : 'Encapsulado';
+}
 
-  const filteredMedications = medications.filter(med =>
-    med.name.toLowerCase().includes(searchTerm.toLowerCase())
+export function MedicationList({
+  medications,
+  logs,
+  onEdit,
+  onDelete,
+  onToggleActive,
+  action,
+}: MedicationListProps) {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [historyDialogMed, setHistoryDialogMed] = useState<Medication | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const filteredMedications = useMemo(() => {
+    const normalizedTerm = searchTerm.trim().toLowerCase();
+
+    return medications.filter((med) => {
+      if (!normalizedTerm) return true;
+
+      return (
+        med.name.toLowerCase().includes(normalizedTerm) ||
+        med.dosage.toLowerCase().includes(normalizedTerm) ||
+        getMedicationTypeLabel(med.medicationType).toLowerCase().includes(normalizedTerm)
+      );
+    });
+  }, [medications, searchTerm]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredMedications.length / ITEMS_PER_PAGE));
+  const paginatedMedications = filteredMedications.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE
   );
 
-  const handleOpenStock = (med: Medication) => {
-    setStockDialogMed(med);
-    setStockValue(med.stock?.toString() || '0');
-  };
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm]);
 
-  const handleSaveStock = () => {
-    if (!stockDialogMed) return;
-    const newStock = parseInt(stockValue) || 0;
-    onUpdateStock({ ...stockDialogMed, stock: newStock });
-    setStockDialogMed(null);
-  };
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
 
   const getMedLogs = (medId: string) => {
     return logs
-      .filter(l => l.medicationId === medId)
+      .filter((log) => log.medicationId === medId)
       .sort((a, b) => new Date(b.scheduledTime).getTime() - new Date(a.scheduledTime).getTime())
       .slice(0, 50);
   };
@@ -74,205 +100,166 @@ export function MedicationList({ medications, logs, onEdit, onDelete, onToggleAc
   const getDateLabel = (date: Date) => {
     if (isToday(date)) return 'Hoje';
     if (isYesterday(date)) return 'Ontem';
-    return format(date, "dd/MM", { locale: ptBR });
+    return format(date, 'dd/MM', { locale: ptBR });
   };
 
   const renderActions = (medication: Medication, mobile = false) => (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className={mobile ? "h-8 w-8" : ""}>
+        <Button variant="ghost" size="icon" className={mobile ? 'h-8 w-8' : ''}>
           <MoreVertical className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>Ações</DropdownMenuLabel>
-        <DropdownMenuItem onClick={() => onEdit(medication)} className={mobile ? "min-h-[44px]" : ""}>
+        <DropdownMenuItem onClick={() => onEdit(medication)} className={mobile ? 'min-h-[44px]' : ''}>
           Editar
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => handleOpenStock(medication)} className={mobile ? "min-h-[44px]" : ""}>
-          <Package className="h-4 w-4 mr-2" />
-          Gerenciar Estoque
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setHistoryDialogMed(medication)} className={mobile ? "min-h-[44px]" : ""}>
-          <History className="h-4 w-4 mr-2" />
+        <DropdownMenuItem
+          onClick={() => setHistoryDialogMed(medication)}
+          className={mobile ? 'min-h-[44px]' : ''}
+        >
+          <History className="mr-2 h-4 w-4" />
           Ver Histórico
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className={`text-red-600 ${mobile ? "min-h-[44px]" : ""}`} onClick={() => onToggleActive(medication.id)}>
+        <DropdownMenuItem
+          className={mobile ? 'min-h-[44px]' : ''}
+          onClick={() => onToggleActive(medication.id)}
+        >
           {medication.active ? 'Desativar' : 'Ativar'}
         </DropdownMenuItem>
-        <DropdownMenuItem className={`text-red-600 ${mobile ? "min-h-[44px]" : ""}`} onClick={() => onDelete(medication.id)}>
+        <DropdownMenuItem
+          className={`text-red-600 ${mobile ? 'min-h-[44px]' : ''}`}
+          onClick={() => onDelete(medication.id)}
+        >
           Excluir
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 
+  const handleVoiceCreate = () => {
+    window.dispatchEvent(new CustomEvent('medication:create-requested'));
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-3xl font-bold">Medicamentos</h1>
-          <p className="text-muted-foreground mt-1">
-            Gerencie seus medicamentos e prescrições
+          <p className="mt-1 text-muted-foreground">
+            Cadastre tratamentos com período definido e acompanhe cada etapa com clareza.
           </p>
         </div>
-        {action}
+
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button variant="outline" className="gap-2" onClick={handleVoiceCreate}>
+            <Mic className="h-4 w-4" />
+            Novo por voz
+          </Button>
+          {action}
+        </div>
       </div>
 
       <Card>
-        <CardHeader>
-          <div className="flex items-center gap-4">
+        <CardHeader className="space-y-4">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center">
             <div className="relative flex-1">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Buscar medicamentos..."
+                placeholder="Buscar medicamentos por nome, dosagem ou tipo..."
                 className="pl-9"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
+            <div className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+              {filteredMedications.length} registro{filteredMedications.length === 1 ? '' : 's'}
+            </div>
           </div>
+
+          <PaginationArrows
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPrevious={() => setCurrentPage((page) => Math.max(1, page - 1))}
+            onNext={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+            label="medicamentos"
+          />
         </CardHeader>
+
         <CardContent>
           <div className="space-y-4">
             {filteredMedications.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground">
-                <Pill className="h-12 w-12 mx-auto mb-4 opacity-50" />
+              <div className="py-12 text-center text-muted-foreground">
+                <Pill className="mx-auto mb-4 h-12 w-12 opacity-50" />
                 <p>Nenhum medicamento encontrado</p>
               </div>
             ) : (
-              filteredMedications.map((medication) => (
-                <div
+              paginatedMedications.map((medication) => (
+                <article
                   key={medication.id}
-                  className="flex items-center justify-between p-4 rounded-lg border hover:bg-muted/50 transition-colors"
+                  className="rounded-xl border p-4 transition-colors hover:bg-muted/30"
                 >
-                  <div className="flex items-start gap-4">
-                    <div
-                      className="w-12 h-12 rounded-full flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: (medication.color || '#000') + '20' }}
-                    >
-                      <Pill className="h-6 w-6" style={{ color: medication.color }} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-semibold text-base sm:text-lg leading-tight">{medication.name}</h3>
-                        {!medication.active && (
-                          <Badge variant="secondary" className="text-xs">Inativo</Badge>
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex min-w-0 flex-1 items-start gap-4">
+                      <div
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full"
+                        style={{ backgroundColor: (medication.color || '#000') + '20' }}
+                      >
+                        <Pill className="h-6 w-6" style={{ color: medication.color }} />
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-base font-semibold leading-tight sm:text-lg">{medication.name}</h3>
+                          <Badge variant="outline">{getMedicationTypeLabel(medication.medicationType)}</Badge>
+                          {!medication.active && <Badge variant="secondary">Inativo</Badge>}
+                        </div>
+
+                        <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 xl:grid-cols-4">
+                          <span className="flex items-center gap-1.5">
+                            <Pill className="h-4 w-4 shrink-0" />
+                            {medication.dosage}
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <Clock className="h-4 w-4 shrink-0" />
+                            {medication.frequency}
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <CalendarDays className="h-4 w-4 shrink-0" />
+                            Início em {format(new Date(medication.startDate), 'dd/MM/yyyy')}
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <CalendarDays className="h-4 w-4 shrink-0" />
+                            {medication.treatmentDurationDays} dias de tratamento
+                          </span>
+                        </div>
+
+                        {medication.instructions && (
+                          <p className="rounded-lg bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                            {medication.instructions}
+                          </p>
                         )}
                       </div>
-
-                      <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
-                        <span className="flex items-center gap-1.5">
-                          <Pill className="h-4 w-4 shrink-0" />
-                          {medication.dosage}
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <Clock className="h-4 w-4 shrink-0" />
-                          {medication.frequency}
-                        </span>
-                        <span className={`flex items-center gap-1.5 ${medication.stock !== undefined && medication.stock <= 5 ? 'text-red-600 font-medium' : ''}`}>
-                          <Package className="h-4 w-4 shrink-0" />
-                          {medication.stock ?? 0} unidades
-                        </span>
-                      </div>
                     </div>
-                  </div>
 
-                  <div className="hidden sm:block">
-                    {renderActions(medication)}
+                    <div className="hidden sm:block">{renderActions(medication)}</div>
+                    <div className="-mr-2 -mt-1 sm:hidden">{renderActions(medication, true)}</div>
                   </div>
-                  <div className="sm:hidden -mr-2 -mt-1">
-                    {renderActions(medication, true)}
-                  </div>
-                </div>
+                </article>
               ))
             )}
           </div>
         </CardContent>
       </Card>
 
-      {/* Dialog: Gerenciar Estoque */}
-      <Dialog open={!!stockDialogMed} onOpenChange={(open) => !open && setStockDialogMed(null)}>
-        <DialogContent className="sm:max-w-[400px]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Package className="h-5 w-5" />
-              Gerenciar Estoque
-            </DialogTitle>
-            <DialogDescription>
-              {stockDialogMed?.name} - {stockDialogMed?.dosage}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="py-4 space-y-4">
-            <div className="flex items-center justify-center gap-4">
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-12 w-12 rounded-full"
-                onClick={() => setStockValue(String(Math.max(0, (parseInt(stockValue) || 0) - 1)))}
-              >
-                <Minus className="h-5 w-5" />
-              </Button>
-              <div className="text-center">
-                <Input
-                  type="number"
-                  min="0"
-                  value={stockValue}
-                  onChange={(e) => setStockValue(e.target.value)}
-                  className="w-24 text-center text-2xl font-bold h-14"
-                />
-                <p className="text-xs text-muted-foreground mt-1">unidades</p>
-              </div>
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-12 w-12 rounded-full"
-                onClick={() => setStockValue(String((parseInt(stockValue) || 0) + 1))}
-              >
-                <Plus className="h-5 w-5" />
-              </Button>
-            </div>
-
-            {stockDialogMed && (parseInt(stockValue) || 0) <= 5 && (
-              <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-center">
-                <p className="text-sm text-red-700 font-medium">Estoque baixo! Considere reabastecer.</p>
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-2">
-              {[10, 30, 60].map(qty => (
-                <Button
-                  key={qty}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setStockValue(String((parseInt(stockValue) || 0) + qty))}
-                  className="text-xs"
-                >
-                  +{qty} un.
-                </Button>
-              ))}
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setStockDialogMed(null)}>Cancelar</Button>
-            <Button onClick={handleSaveStock}>
-              <Check className="h-4 w-4 mr-2" />
-              Salvar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog: Ver Histórico */}
       <Dialog open={!!historyDialogMed} onOpenChange={(open) => !open && setHistoryDialogMed(null)}>
-        <DialogContent className="sm:max-w-[500px] max-h-[80vh]">
+        <DialogContent className="max-h-[80vh] sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-3">
               <div
-                className="w-8 h-8 rounded-full flex items-center justify-center"
+                className="flex h-8 w-8 items-center justify-center rounded-full"
                 style={{ backgroundColor: (historyDialogMed?.color || '#000') + '20' }}
               >
                 <Pill className="h-4 w-4" style={{ color: historyDialogMed?.color }} />
@@ -284,30 +271,36 @@ export function MedicationList({ medications, logs, onEdit, onDelete, onToggleAc
             </DialogDescription>
           </DialogHeader>
 
-          <div className="overflow-y-auto max-h-[50vh] pr-1 space-y-2 py-2">
+          <div className="max-h-[50vh] space-y-2 overflow-y-auto py-2 pr-1">
             {historyDialogMed && getMedLogs(historyDialogMed.id).length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <History className="h-10 w-10 mx-auto mb-2 opacity-40" />
+              <div className="py-8 text-center text-muted-foreground">
+                <History className="mx-auto mb-2 h-10 w-10 opacity-40" />
                 <p className="text-sm">Nenhum registro encontrado</p>
               </div>
             ) : (
-              historyDialogMed && getMedLogs(historyDialogMed.id).map(log => {
+              historyDialogMed &&
+              getMedLogs(historyDialogMed.id).map((log) => {
                 const cfg = statusConfig[log.status];
+
                 return (
                   <div
                     key={log.id}
-                    className={`flex items-center justify-between p-3 rounded-lg border ${cfg.bg}`}
+                    className={`flex items-center justify-between rounded-lg border p-3 ${cfg.bg}`}
                   >
                     <div className="flex items-center gap-3">
-                      <div className="text-center min-w-[48px]">
-                        <p className="text-xs text-muted-foreground">{getDateLabel(new Date(log.scheduledTime))}</p>
-                        <p className="text-sm font-bold">{format(new Date(log.scheduledTime), 'HH:mm')}</p>
+                      <div className="min-w-[48px] text-center">
+                        <p className="text-xs text-muted-foreground">
+                          {getDateLabel(new Date(log.scheduledTime))}
+                        </p>
+                        <p className="text-sm font-bold">
+                          {format(new Date(log.scheduledTime), 'HH:mm')}
+                        </p>
                       </div>
                       <div className="h-8 w-px bg-border" />
                       <div>
                         <p className="text-sm font-medium">{historyDialogMed.dosage}</p>
                         <p className="text-xs text-muted-foreground">
-                          {format(new Date(log.scheduledTime), "EEEE", { locale: ptBR })}
+                          {format(new Date(log.scheduledTime), 'EEEE', { locale: ptBR })}
                         </p>
                       </div>
                     </div>
@@ -319,14 +312,6 @@ export function MedicationList({ medications, logs, onEdit, onDelete, onToggleAc
               })
             )}
           </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setHistoryDialogMed(null)}>Fechar</Button>
-            <Button variant="default" onClick={() => { setHistoryDialogMed(null); window.location.href = '/historico'; }}>
-              <History className="h-4 w-4 mr-2" />
-              Ver Completo
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

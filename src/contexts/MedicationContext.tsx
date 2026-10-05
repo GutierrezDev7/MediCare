@@ -29,7 +29,8 @@ interface ApiMedication {
   frequencia: string;
   ativo: boolean;
   cor?: string | null;
-  estoque?: number | null;
+  duracaoTratamentoDias: number;
+  tipoMedicamento: 'GOTA' | 'ENCAPSULADO';
   instrucoes?: string | null;
   dataInicio: string;
   dataFim?: string | null;
@@ -42,6 +43,7 @@ interface ApiLembrete {
   horario: string;
   status: string;
   mensagem?: string | null;
+  historico?: { dataHora: string; observacao?: string | null } | null;
   medicamento?: { id: number; nome: string; dosagem: string; cor?: string | null };
 }
 
@@ -53,7 +55,8 @@ function mapApiMedication(m: ApiMedication): Medication {
     frequency: m.frequencia,
     active: m.ativo,
     color: m.cor || undefined,
-    stock: m.estoque ?? undefined,
+    treatmentDurationDays: m.duracaoTratamentoDias,
+    medicationType: m.tipoMedicamento,
     instructions: m.instrucoes || undefined,
     startDate: new Date(m.dataInicio),
     endDate: m.dataFim ? new Date(m.dataFim) : undefined,
@@ -73,6 +76,8 @@ function mapApiLog(l: ApiLembrete): MedicationLog {
     medicationId: (l.medicamentoId || l.medicamento?.id || 0).toString(),
     scheduledTime: new Date(l.horario),
     status: statusMap[l.status] || 'pending',
+    notes: l.historico?.observacao || l.mensagem || undefined,
+    takenTime: l.status === 'CONFIRMADO' && l.historico ? new Date(l.historico.dataHora) : undefined,
   };
 }
 
@@ -113,6 +118,19 @@ export function MedicationProvider({ children }: { children: React.ReactNode }) 
     }
   }, [user, refreshMedications, refreshLogs]);
 
+  useEffect(() => {
+    if (!user) return;
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshLogs();
+    };
+    const interval = window.setInterval(refreshWhenVisible, 30000);
+    window.addEventListener('focus', refreshWhenVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshWhenVisible);
+    };
+  }, [user, refreshLogs]);
+
   const addMedication = async (newMed: Omit<Medication, 'id'>) => {
     const res = await api.medications.create({
       nome: newMed.name,
@@ -121,12 +139,8 @@ export function MedicationProvider({ children }: { children: React.ReactNode }) 
       dataInicio: newMed.startDate instanceof Date
         ? newMed.startDate.toISOString()
         : newMed.startDate,
-      dataFim: newMed.endDate
-        ? newMed.endDate instanceof Date
-          ? newMed.endDate.toISOString()
-          : newMed.endDate
-        : null,
-      estoque: newMed.stock ?? null,
+      duracaoTratamentoDias: newMed.treatmentDurationDays,
+      tipoMedicamento: newMed.medicationType,
       cor: newMed.color ?? null,
       instrucoes: newMed.instructions ?? null,
       ativo: newMed.active,
@@ -149,12 +163,8 @@ export function MedicationProvider({ children }: { children: React.ReactNode }) 
       dataInicio: updatedMed.startDate instanceof Date
         ? updatedMed.startDate.toISOString()
         : updatedMed.startDate,
-      dataFim: updatedMed.endDate
-        ? updatedMed.endDate instanceof Date
-          ? updatedMed.endDate.toISOString()
-          : updatedMed.endDate
-        : null,
-      estoque: updatedMed.stock ?? null,
+      duracaoTratamentoDias: updatedMed.treatmentDurationDays,
+      tipoMedicamento: updatedMed.medicationType,
       cor: updatedMed.color ?? null,
       instrucoes: updatedMed.instructions ?? null,
       ativo: updatedMed.active,

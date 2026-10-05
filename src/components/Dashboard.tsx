@@ -1,21 +1,30 @@
-import { useState } from 'react';
-import { Bell, Calendar, Pill, TrendingUp, AlertCircle, CheckCircle2, Clock, Activity, SkipForward, X, ChevronDown, ChevronUp } from 'lucide-react';
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CalendarClock,
+  CheckCircle2,
+  ChevronRight,
+  Clock3,
+  Pill,
+  SkipForward,
+} from 'lucide-react';
+import {
+  addMinutes,
+  format,
+  formatDistanceToNowStrict,
+  isBefore,
+  isSameDay,
+  isToday,
+} from 'date-fns';
+import { ptBR } from 'date-fns/locale';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
+import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Medication, MedicationLog } from '@/types/medication';
-import { format, isToday, isBefore, formatDistanceToNow } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 
 interface DashboardProps {
   medications: Medication[];
@@ -24,454 +33,418 @@ interface DashboardProps {
   onMarkAsSkipped?: (logId: string) => void;
 }
 
-const container = {
-  hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: { staggerChildren: 0.1 }
-  }
+type QueueEntry = {
+  log: MedicationLog;
+  medication: Medication;
 };
 
-const item = {
-  hidden: { opacity: 0, y: 20 },
-  show: { opacity: 1, y: 0 }
-};
+function getTreatmentRemainingLabel(medication: Medication) {
+  if (!medication.endDate) return 'Sem data de término';
 
-export function Dashboard({ medications, logs, onMarkAsTaken, onMarkAsSkipped }: DashboardProps) {
-  const [resolveDialogOpen, setResolveDialogOpen] = useState(false);
-  const [showAllUpcoming, setShowAllUpcoming] = useState(false);
+  return `Tratamento até ${format(new Date(medication.endDate), 'dd/MM/yyyy')}`;
+}
 
-  const activeMedications = medications.filter(m => m.active);
-
-  const todayLogs = logs.filter(log => isToday(log.scheduledTime));
-  const takenToday = todayLogs.filter(log => log.status === 'taken').length;
-  const totalToday = todayLogs.length;
-  const adherenceToday = totalToday > 0 ? Math.round((takenToday / totalToday) * 100) : 0;
-
-  const weekLogs = logs.filter(log => {
-    const logDate = new Date(log.scheduledTime);
-    const today = new Date();
-    const weekAgo = new Date(today);
-    weekAgo.setDate(weekAgo.getDate() - 7);
-    return logDate >= weekAgo && logDate <= today;
+function getRelativeDoseTime(date: Date) {
+  return formatDistanceToNowStrict(date, {
+    locale: ptBR,
+    addSuffix: true,
   });
+}
 
-  const takenWeek = weekLogs.filter(log => log.status === 'taken').length;
-  const totalWeek = weekLogs.length;
-  const adherenceWeek = totalWeek > 0 ? Math.round((takenWeek / totalWeek) * 100) : 0;
+export function Dashboard({
+  medications,
+  logs,
+  onMarkAsTaken,
+  onMarkAsSkipped,
+}: DashboardProps) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 30000);
+    return () => window.clearInterval(interval);
+  }, []);
+  const dashboardData = useMemo(() => {
+    const medicationById = new Map(medications.map((medication) => [medication.id, medication]));
+    const nextTwoHours = addMinutes(now, 120);
+    const activeMedications = medications.filter((medication) => medication.active);
+    const todayLogs = logs.filter((log) => isToday(log.scheduledTime));
+    const takenToday = todayLogs.filter((log) => log.status === 'taken').length;
+    const pendingToday = todayLogs.filter(
+      (log) => log.status === 'pending' && !isBefore(log.scheduledTime, now)
+    ).length;
+    const overdueToday = todayLogs.filter(
+      (log) => log.status === 'pending' && isBefore(log.scheduledTime, now)
+    ).length;
+    const adherenceToday = todayLogs.length > 0 ? Math.round((takenToday / todayLogs.length) * 100) : 0;
 
-  const now = new Date();
+    const endingSoonTreatments = activeMedications
+      .filter((medication) => medication.endDate)
+      .map((medication) => {
+        const diffTime =
+          new Date(medication.endDate!).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0);
+        const remainingDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
 
-  const allUpcomingLogs = logs
-    .filter(log => log.status === 'pending' && new Date(log.scheduledTime) >= now)
-    .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
+        return { medication, remainingDays };
+      })
+      .filter(({ remainingDays }) => remainingDays >= 0 && remainingDays <= 7)
+      .sort((a, b) => a.remainingDays - b.remainingDays);
 
-  const visibleUpcoming = showAllUpcoming ? allUpcomingLogs : allUpcomingLogs.slice(0, 6);
+    const pendingLogs = logs
+      .filter((log) => log.status === 'pending')
+      .map((log) => {
+        const medication = medicationById.get(log.medicationId);
+        return medication?.active ? ({ log, medication } satisfies QueueEntry) : null;
+      })
+      .filter((entry): entry is QueueEntry => Boolean(entry))
+      .sort((a, b) => a.log.scheduledTime.getTime() - b.log.scheduledTime.getTime());
 
-  const missedLogs = logs.filter(
-    log => log.status === 'pending' && isBefore(new Date(log.scheduledTime), now)
-  );
+    const overdueQueue = pendingLogs.filter((entry) => isBefore(entry.log.scheduledTime, now));
+    const dueSoonQueue = pendingLogs.filter(
+      (entry) =>
+        !isBefore(entry.log.scheduledTime, now) && entry.log.scheduledTime <= nextTwoHours
+    );
+    const laterTodayQueue = pendingLogs.filter(
+      (entry) =>
+        entry.log.scheduledTime > nextTwoHours && isSameDay(entry.log.scheduledTime, now)
+    );
 
-  const getStatusLabel = () => {
-    if (adherenceWeek >= 90) return { text: 'Excelente', color: 'text-emerald-600' };
-    if (adherenceWeek >= 70) return { text: 'Bom', color: 'text-blue-600' };
-    if (adherenceWeek >= 50) return { text: 'Regular', color: 'text-yellow-600' };
-    return { text: 'Atenção', color: 'text-red-600' };
-  };
+    const primaryAction = overdueQueue[0] ?? dueSoonQueue[0] ?? laterTodayQueue[0] ?? pendingLogs[0] ?? null;
 
-  const status = getStatusLabel();
-
-  const getTimeUntil = (date: Date) => {
-    return formatDistanceToNow(date, { locale: ptBR, addSuffix: true });
-  };
-
-  const handleResolveAll = (action: 'take' | 'skip') => {
-    missedLogs.forEach(log => {
-      if (action === 'take') {
-        onMarkAsTaken(log.id);
-      } else if (onMarkAsSkipped) {
-        onMarkAsSkipped(log.id);
-      }
-    });
-    setResolveDialogOpen(false);
-  };
+    return {
+      activeMedications,
+      todayLogs,
+      takenToday,
+      pendingToday,
+      overdueToday,
+      adherenceToday,
+      endingSoonTreatments,
+      overdueQueue,
+      dueSoonQueue,
+      laterTodayQueue,
+      primaryAction,
+    };
+  }, [logs, medications, now]);
 
   return (
-    <motion.div
-      variants={container}
-      initial="hidden"
-      animate="show"
-      className="space-y-8"
-    >
-      {/* Header */}
-      <motion.div variants={item} className="flex items-end justify-between">
-        <div>
-          <h1 className="text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary to-secondary-foreground">
-            Bem-vindo de volta!
-          </h1>
-          <p className="text-muted-foreground mt-2 text-lg">
-            {format(new Date(), "EEEE, dd 'de' MMMM", { locale: ptBR })}
-          </p>
-        </div>
-        <div className="hidden md:block">
-          <Badge variant="outline" className="px-4 py-1 text-sm glass-panel border-primary/20">
-            Última sincronização: {format(new Date(), "HH:mm")}
-          </Badge>
-        </div>
-      </motion.div>
-
-      {/* Alerta de doses atrasadas */}
-      {missedLogs.length > 0 && (
-        <motion.div variants={item}>
-          <div className="glass-panel border-destructive/30 bg-destructive/5 p-4 rounded-xl flex items-center gap-4 shadow-lg shadow-destructive/5">
-            <div className="h-10 w-10 rounded-full bg-destructive/10 flex items-center justify-center text-destructive shrink-0">
-              <AlertCircle className="h-6 w-6" />
-            </div>
-            <div className="flex-1">
-              <h3 className="font-semibold text-destructive text-lg">Atenção Necessária</h3>
-              <p className="text-destructive/80">
-                Você tem {missedLogs.length} {missedLogs.length === 1 ? 'dose atrasada' : 'doses atrasadas'} que precisam de atenção.
-              </p>
-            </div>
-            <Button variant="destructive" size="sm" className="shadow-md" onClick={() => setResolveDialogOpen(true)}>
-              Resolver Agora
-            </Button>
-          </div>
-        </motion.div>
-      )}
-
-      {/* Cards de estatísticas */}
-      <motion.div variants={item} className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-        <div className="glass-panel p-6 rounded-2xl relative overflow-hidden group hover:shadow-lg transition-all duration-300 hover:-translate-y-1">
-          <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-            <Pill className="h-24 w-24 text-primary transform rotate-12" />
-          </div>
-          <div className="relative z-10">
-            <p className="text-sm font-medium text-muted-foreground">Medicamentos Ativos</p>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-4xl font-bold text-primary">{activeMedications.length}</span>
-              <span className="text-sm text-muted-foreground">em uso</span>
-            </div>
-            <div className="mt-4 h-1 w-full bg-primary/10 rounded-full overflow-hidden">
-              <div className="h-full bg-primary rounded-full" style={{ width: `${Math.min(100, activeMedications.length * 20)}%` }} />
-            </div>
-          </div>
-        </div>
-
-        <div className="glass-panel p-6 rounded-2xl relative overflow-hidden group hover:shadow-lg transition-all duration-300 hover:-translate-y-1">
-          <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-            <TrendingUp className="h-24 w-24 text-emerald-500 transform -rotate-12" />
-          </div>
-          <div className="relative z-10">
-            <p className="text-sm font-medium text-muted-foreground">Aderência Hoje</p>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-4xl font-bold text-emerald-600">{adherenceToday}%</span>
-            </div>
-            <Progress value={adherenceToday} className="mt-4 h-2 bg-emerald-100 [&>div]:bg-emerald-500" />
-            <p className="text-xs text-muted-foreground mt-2">
-              {takenToday} de {totalToday} doses tomadas
-            </p>
-          </div>
-        </div>
-
-        <div className="glass-panel p-6 rounded-2xl relative overflow-hidden group hover:shadow-lg transition-all duration-300 hover:-translate-y-1">
-          <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-            <Calendar className="h-24 w-24 text-blue-500 transform rotate-6" />
-          </div>
-          <div className="relative z-10">
-            <p className="text-sm font-medium text-muted-foreground">Aderência Semanal</p>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-4xl font-bold text-blue-600">{adherenceWeek}%</span>
-            </div>
-            <Progress value={adherenceWeek} className="mt-4 h-2 bg-blue-100 [&>div]:bg-blue-500" />
-            <p className="text-xs text-muted-foreground mt-2">
-              Média dos últimos 7 dias
-            </p>
-          </div>
-        </div>
-
-        <div className="glass-panel p-6 rounded-2xl relative overflow-hidden group hover:shadow-lg transition-all duration-300 hover:-translate-y-1">
-          <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-            <Activity className="h-24 w-24 text-purple-500 transform -rotate-6" />
-          </div>
-          <div className="relative z-10">
-            <p className="text-sm font-medium text-muted-foreground">Status Geral</p>
-            <div className="mt-2">
-              <span className={`text-2xl font-bold ${status.color}`}>{status.text}</span>
-            </div>
-            <p className="text-xs text-muted-foreground mt-4">
-              {adherenceWeek >= 90 ? 'Continue assim! Sua rotina está ótima.' :
-               adherenceWeek >= 70 ? 'Bom progresso, mas pode melhorar.' :
-               adherenceWeek >= 50 ? 'Tente manter mais regularidade.' :
-               'Sua aderência precisa de atenção.'}
-            </p>
-          </div>
-        </div>
-      </motion.div>
-
-      {/* Conteúdo Principal */}
-      <div className="grid gap-6 md:grid-cols-7">
-        {/* Próximas Doses */}
-        <motion.div variants={item} className="md:col-span-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold flex items-center gap-2">
-              <Clock className="h-5 w-5 text-primary" />
-              Próximas Doses
-              {allUpcomingLogs.length > 0 && (
-                <Badge variant="secondary" className="ml-1">{allUpcomingLogs.length}</Badge>
-              )}
-            </h2>
-          </div>
-
+    <div className="space-y-6">
+      <section className="rounded-2xl border bg-gradient-to-br from-primary/8 via-background to-background p-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-2">
-            <AnimatePresence mode="popLayout">
-              {visibleUpcoming.length > 0 ? (
-                <>
-                  {visibleUpcoming.map((log, index) => {
-                    const medication = medications.find(m => m.id === log.medicationId);
-                    if (!medication) return null;
+            <h1 className="text-3xl font-bold">Sua rotina de tratamento</h1>
+            <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
+              Priorize o que precisa de ação agora, acompanhe o dia com menos ruído e tenha contexto suficiente para decidir rápido.
+            </p>
+          </div>
 
-                    const scheduledDate = new Date(log.scheduledTime);
-                    const isNext = index === 0;
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-sm text-muted-foreground">Medicamentos ativos</p>
+                <p className="mt-2 text-3xl font-bold">{dashboardData.activeMedications.length}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-sm text-muted-foreground">Aderência hoje</p>
+                <p className="mt-2 text-3xl font-bold text-emerald-600">{dashboardData.adherenceToday}%</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-sm text-muted-foreground">Ações abertas</p>
+                <p className="mt-2 text-3xl font-bold">
+                  {dashboardData.overdueQueue.length + dashboardData.dueSoonQueue.length + dashboardData.laterTodayQueue.length}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      </section>
 
-                    return (
-                      <motion.div
-                        key={log.id}
-                        layout
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.95, x: 100 }}
-                        transition={{ duration: 0.2 }}
-                        className={`glass-panel rounded-xl overflow-hidden transition-all ${isNext ? 'ring-2 ring-primary/20' : ''}`}
-                      >
-                        <div className="flex items-stretch">
-                          {/* Barra lateral colorida */}
-                          <div className="w-1.5 shrink-0" style={{ backgroundColor: medication.color || 'var(--primary)' }} />
+      <section className="grid gap-4 md:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Progresso diário</CardTitle>
+            <CardDescription>
+              {dashboardData.takenToday} de {dashboardData.todayLogs.length} doses concluídas
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Progress value={dashboardData.adherenceToday} className="h-3" />
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="rounded-lg bg-muted/40 p-3">
+                <p className="text-2xl font-bold text-emerald-600">{dashboardData.takenToday}</p>
+                <p className="text-xs text-muted-foreground">Tomadas</p>
+              </div>
+              <div className="rounded-lg bg-muted/40 p-3">
+                <p className="text-2xl font-bold">{dashboardData.pendingToday}</p>
+                <p className="text-xs text-muted-foreground">Hoje ainda</p>
+              </div>
+              <div className="rounded-lg bg-muted/40 p-3">
+                <p className="text-2xl font-bold text-red-600">{dashboardData.overdueToday}</p>
+                <p className="text-xs text-muted-foreground">Atrasadas</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
-                          <div className="flex-1 flex items-center justify-between p-3 sm:p-4 gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div
-                                className="h-10 w-10 sm:h-11 sm:w-11 rounded-lg flex items-center justify-center text-white shadow-sm shrink-0"
-                                style={{ backgroundColor: medication.color || 'var(--primary)' }}
-                              >
-                                <Pill className="h-5 w-5" />
-                              </div>
-
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <h3 className="font-semibold text-sm sm:text-base truncate">{medication.name}</h3>
-                                  {isNext && (
-                                    <Badge className="bg-primary/10 text-primary border-0 text-[10px] px-1.5 py-0 shrink-0">
-                                      Próxima
-                                    </Badge>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-2 text-xs sm:text-sm text-muted-foreground mt-0.5">
-                                  <span className="font-medium">{medication.dosage}</span>
-                                  <span className="text-muted-foreground/50">|</span>
-                                  <span className="flex items-center gap-1">
-                                    <Clock className="h-3 w-3" />
-                                    {format(scheduledDate, 'HH:mm')}
-                                  </span>
-                                  <span className="hidden sm:inline text-muted-foreground/50">|</span>
-                                  <span className="hidden sm:inline text-xs">{getTimeUntil(scheduledDate)}</span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {onMarkAsSkipped && (
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-9 w-9 text-muted-foreground hover:text-yellow-600 hover:bg-yellow-50"
-                                  onClick={() => onMarkAsSkipped(log.id)}
-                                  title="Pular dose"
-                                >
-                                  <SkipForward className="h-4 w-4" />
-                                </Button>
-                              )}
-                              <Button
-                                size="sm"
-                                className="h-9 px-3 shadow-sm hover:shadow-primary/20 transition-all gap-1.5"
-                                onClick={() => onMarkAsTaken(log.id)}
-                              >
-                                <CheckCircle2 className="h-4 w-4" />
-                                <span className="hidden sm:inline">Tomei</span>
-                              </Button>
-                            </div>
-                          </div>
-                        </div>
-                      </motion.div>
-                    );
-                  })}
-
-                  {allUpcomingLogs.length > 6 && (
-                    <Button
-                      variant="ghost"
-                      className="w-full text-muted-foreground hover:text-primary"
-                      onClick={() => setShowAllUpcoming(!showAllUpcoming)}
-                    >
-                      {showAllUpcoming ? (
-                        <>
-                          <ChevronUp className="h-4 w-4 mr-2" />
-                          Mostrar menos
-                        </>
-                      ) : (
-                        <>
-                          <ChevronDown className="h-4 w-4 mr-2" />
-                          Ver mais {allUpcomingLogs.length - 6} doses
-                        </>
-                      )}
-                    </Button>
-                  )}
-                </>
-              ) : (
-                <div className="glass-panel p-8 rounded-2xl text-center">
-                  <div className="h-16 w-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4 text-primary">
-                    <CheckCircle2 className="h-8 w-8" />
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Tratamentos próximos do fim</CardTitle>
+            <CardDescription>Alertas dos próximos 7 dias</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {dashboardData.endingSoonTreatments.length > 0 ? (
+              dashboardData.endingSoonTreatments.map(({ medication, remainingDays }) => (
+                <div key={medication.id} className="flex items-center justify-between rounded-lg border p-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{medication.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Termina em {format(new Date(medication.endDate!), 'dd/MM/yyyy')}
+                    </p>
                   </div>
-                  <h3 className="font-semibold text-lg">Tudo em dia!</h3>
-                  <p className="text-muted-foreground">Você não tem mais doses agendadas para hoje.</p>
+                  <Badge variant={remainingDays <= 2 ? 'destructive' : 'secondary'}>
+                    {remainingDays === 0 ? 'Hoje' : `${remainingDays} dia${remainingDays === 1 ? '' : 's'}`}
+                  </Badge>
                 </div>
-              )}
-            </AnimatePresence>
-          </div>
-        </motion.div>
-
-        {/* Resumo Rápido */}
-        <motion.div variants={item} className="md:col-span-3 space-y-4">
-          <h2 className="text-xl font-bold flex items-center gap-2">
-            <Activity className="h-5 w-5 text-primary" />
-            Resumo Rápido
-          </h2>
-
-          <div className="glass-panel p-6 rounded-2xl h-fit">
-            <h3 className="font-semibold mb-4">Progresso Diário</h3>
-            <div className="relative pt-2">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium">Conclusão</span>
-                <span className="text-sm font-bold text-primary">{adherenceToday}%</span>
+              ))
+            ) : (
+              <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                Nenhum tratamento termina nos próximos dias.
               </div>
-              <Progress value={adherenceToday} className="h-4 rounded-full" />
+            )}
+          </CardContent>
+        </Card>
 
-              <div className="mt-6 grid grid-cols-3 gap-3">
-                <div className="bg-background/50 p-3 rounded-xl text-center">
-                  <span className="block text-2xl font-bold text-emerald-600">{takenToday}</span>
-                  <span className="text-xs text-muted-foreground">Tomados</span>
-                </div>
-                <div className="bg-background/50 p-3 rounded-xl text-center">
-                  <span className="block text-2xl font-bold text-muted-foreground">{totalToday - takenToday - missedLogs.filter(l => isToday(new Date(l.scheduledTime))).length}</span>
-                  <span className="text-xs text-muted-foreground">Pendentes</span>
-                </div>
-                <div className="bg-background/50 p-3 rounded-xl text-center">
-                  <span className="block text-2xl font-bold text-red-500">{missedLogs.filter(l => isToday(new Date(l.scheduledTime))).length}</span>
-                  <span className="text-xs text-muted-foreground">Atrasados</span>
-                </div>
-              </div>
-            </div>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Atalhos úteis</CardTitle>
+            <CardDescription>Navegação rápida para ações frequentes</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-2">
+            <Button asChild variant="outline" className="justify-between">
+              <Link href="/medicamentos">
+                Abrir medicamentos
+                <ChevronRight className="h-4 w-4" />
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="justify-between">
+              <Link href="/calendario">
+                Abrir calendário
+                <ChevronRight className="h-4 w-4" />
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="justify-between">
+              <Link href="/historico">
+                Ver histórico
+                <ChevronRight className="h-4 w-4" />
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </section>
 
-            <div className="mt-6 pt-6 border-t border-border/10">
-              <a href="/relatorios">
-                <Button variant="outline" className="w-full justify-between group hover:border-primary/50 transition-colors">
-                  Ver Relatório Completo
-                  <TrendingUp className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
-                </Button>
-              </a>
-            </div>
-          </div>
-        </motion.div>
-      </div>
+      <section className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Clock3 className="h-5 w-5 text-primary" />
+              Doses para acompanhar
+            </CardTitle>
+            <CardDescription>
+              Registre apenas o que realmente aconteceu. Em caso de atraso, siga a prescrição e não duplique doses.
+            </CardDescription>
+          </CardHeader>
 
-      {/* Dialog: Resolver Doses Atrasadas */}
-      <Dialog open={resolveDialogOpen} onOpenChange={setResolveDialogOpen}>
-        <DialogContent className="sm:max-w-[520px] max-h-[85vh]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-destructive">
-              <AlertCircle className="h-5 w-5" />
-              Doses Atrasadas ({missedLogs.length})
-            </DialogTitle>
-            <DialogDescription>
-              Revise as doses que passaram do horário e escolha o que fazer com cada uma.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="overflow-y-auto max-h-[45vh] space-y-2 py-2 pr-1">
-            {missedLogs
-              .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime())
-              .map(log => {
-                const medication = medications.find(m => m.id === log.medicationId);
-                if (!medication) return null;
-
-                return (
-                  <div
-                    key={log.id}
-                    className="flex items-center justify-between p-3 rounded-lg border border-red-100 bg-red-50/50 gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
+          <CardContent className="space-y-4">
+            {dashboardData.primaryAction ? (
+              <>
+                <div className="rounded-2xl border bg-muted/30 p-5">
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="flex items-start gap-4">
                       <div
-                        className="h-9 w-9 rounded-lg flex items-center justify-center text-white shrink-0"
-                        style={{ backgroundColor: medication.color || '#ef4444' }}
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full"
+                        style={{ backgroundColor: (dashboardData.primaryAction.medication.color || '#000') + '20' }}
                       >
-                        <Pill className="h-4 w-4" />
+                        <Pill className="h-6 w-6" style={{ color: dashboardData.primaryAction.medication.color }} />
                       </div>
-                      <div className="min-w-0">
-                        <p className="font-medium text-sm truncate">{medication.name}</p>
+
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-lg font-semibold">
+                            {dashboardData.primaryAction.medication.name}
+                          </h3>
+                          <Badge
+                            variant={
+                              isBefore(dashboardData.primaryAction.log.scheduledTime, new Date())
+                                ? 'destructive'
+                                : 'secondary'
+                            }
+                          >
+                            {isBefore(dashboardData.primaryAction.log.scheduledTime, new Date())
+                              ? 'Atrasada'
+                              : 'Próxima dose'}
+                          </Badge>
+                        </div>
+
+                        <p className="text-sm text-muted-foreground">
+                          {dashboardData.primaryAction.medication.dosage} • {dashboardData.primaryAction.medication.frequency}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {format(dashboardData.primaryAction.log.scheduledTime, "dd/MM 'às' HH:mm", {
+                            locale: ptBR,
+                          })}{' '}
+                          • {getRelativeDoseTime(dashboardData.primaryAction.log.scheduledTime)}
+                        </p>
                         <p className="text-xs text-muted-foreground">
-                          {medication.dosage} - {format(new Date(log.scheduledTime), 'HH:mm')}
+                          {getTreatmentRemainingLabel(dashboardData.primaryAction.medication)}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       {onMarkAsSkipped && (
                         <Button
                           variant="outline"
-                          size="sm"
-                          className="h-8 text-xs gap-1 border-yellow-300 text-yellow-700 hover:bg-yellow-50"
-                          onClick={() => onMarkAsSkipped(log.id)}
+                          onClick={() => onMarkAsSkipped(dashboardData.primaryAction.log.id)}
                         >
-                          <SkipForward className="h-3 w-3" />
+                          <SkipForward className="h-4 w-4" />
                           Pular
                         </Button>
                       )}
-                      <Button
-                        size="sm"
-                        className="h-8 text-xs gap-1"
-                        onClick={() => onMarkAsTaken(log.id)}
-                      >
-                        <CheckCircle2 className="h-3 w-3" />
-                        Tomei
+                      <Button onClick={() => onMarkAsTaken(dashboardData.primaryAction.log.id)}>
+                        <CheckCircle2 className="h-4 w-4" />
+                        Marcar como tomada
                       </Button>
                     </div>
                   </div>
-                );
-              })}
-          </div>
+                </div>
 
-          <DialogFooter className="flex-col sm:flex-row gap-2">
-            <Button variant="outline" onClick={() => setResolveDialogOpen(false)} className="sm:mr-auto">
-              Fechar
-            </Button>
-            <div className="flex gap-2">
-              {onMarkAsSkipped && (
-                <Button
-                  variant="outline"
-                  className="border-yellow-300 text-yellow-700 hover:bg-yellow-50"
-                  onClick={() => handleResolveAll('skip')}
-                >
-                  <SkipForward className="h-4 w-4 mr-2" />
-                  Pular Todas
-                </Button>
-              )}
-              <Button onClick={() => handleResolveAll('take')}>
-                <CheckCircle2 className="h-4 w-4 mr-2" />
-                Marcar Todas como Tomadas
-              </Button>
+                <div className="grid gap-4 lg:grid-cols-3">
+                  <div className="rounded-xl border p-4">
+                    <p className="text-sm font-medium">Atrasadas</p>
+                    <p className="mt-2 text-3xl font-bold text-red-600">
+                      {dashboardData.overdueQueue.length}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Exigem revisão imediata.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border p-4">
+                    <p className="text-sm font-medium">Próximas 2 horas</p>
+                    <p className="mt-2 text-3xl font-bold">
+                      {dashboardData.dueSoonQueue.length}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Boa janela para se organizar.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border p-4">
+                    <p className="text-sm font-medium">Mais tarde hoje</p>
+                    <p className="mt-2 text-3xl font-bold">
+                      {dashboardData.laterTodayQueue.length}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Doses programadas para o restante do dia.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {[
+                    {
+                      title: 'Atrasadas',
+                      description: 'Resolva primeiro para não perder o contexto do tratamento.',
+                      items: dashboardData.overdueQueue.slice(0, 3),
+                      variant: 'destructive' as const,
+                    },
+                    {
+                      title: 'Próximas 2 horas',
+                      description: 'Fila curta com o que está chegando logo.',
+                      items: dashboardData.dueSoonQueue.slice(0, 4),
+                      variant: 'secondary' as const,
+                    },
+                    {
+                      title: 'Depois disso',
+                      description: 'Resto do dia, para você se planejar sem sobrecarga.',
+                      items: dashboardData.laterTodayQueue.slice(0, 4),
+                      variant: 'outline' as const,
+                    },
+                  ].map((section) => (
+                    <div key={section.title} className="rounded-xl border p-4">
+                      <div className="mb-3 flex items-center justify-between gap-3">
+                        <div>
+                          <p className="font-medium">{section.title}</p>
+                          <p className="text-xs text-muted-foreground">{section.description}</p>
+                        </div>
+                        <Badge variant={section.variant}>{section.items.length}</Badge>
+                      </div>
+
+                      {section.items.length > 0 ? (
+                        <div className="space-y-2">
+                          {section.items.map(({ log, medication }) => (
+                            <div
+                              key={log.id}
+                              className="flex items-center justify-between gap-3 rounded-lg bg-muted/30 px-3 py-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-medium">{medication.name}</p>
+                                <p className="text-xs text-muted-foreground">
+                                  {format(log.scheduledTime, 'HH:mm')} • {getRelativeDoseTime(log.scheduledTime)}
+                                </p>
+                              </div>
+                              <Badge variant="outline">{medication.dosage}</Badge>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">Nenhuma dose nesta faixa.</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">
+                Nenhuma dose pendente no momento.
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <CalendarClock className="h-5 w-5 text-primary" />
+              Atenção imediata
+            </CardTitle>
+            <CardDescription>Itens que merecem revisão hoje</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {dashboardData.overdueToday > 0 && (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-4">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="mt-0.5 h-5 w-5 text-red-600" />
+                  <div>
+                    <p className="font-medium text-red-700">Doses atrasadas</p>
+                    <p className="text-sm text-red-600">
+                      Você tem {dashboardData.overdueToday} dose{dashboardData.overdueToday === 1 ? '' : 's'} fora do horário.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="rounded-lg border p-4">
+              <p className="font-medium">Resumo do dia</p>
+              <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+                <li>Medicamentos ativos: {dashboardData.activeMedications.length}</li>
+                <li>Doses programadas hoje: {dashboardData.todayLogs.length}</li>
+                <li>Última atualização: {format(new Date(), 'HH:mm')}</li>
+              </ul>
             </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </motion.div>
+          </CardContent>
+        </Card>
+      </section>
+    </div>
   );
 }

@@ -203,24 +203,42 @@ describe("Módulo 5 - Relatórios", () => {
       expect(ativos).toBe(2);
     });
 
-    it("deve identificar estoques baixos (<=10)", async () => {
-      const user = await createTestUser({ email: "estoque@test.com" });
+    it("deve identificar tratamentos próximos do fim", async () => {
+      const user = await createTestUser({ email: "tratamento@test.com" });
 
-      await createTestMedication(user.id, { nome: "Baixo", estoque: 5 });
-      await createTestMedication(user.id, { nome: "Normal", estoque: 30 });
-      await createTestMedication(user.id, { nome: "Crítico", estoque: 2 });
+      await createTestMedication(user.id, {
+        nome: "Finalizando",
+        dataInicio: subDays(new Date(), 20),
+        dataFim: subDays(new Date(), -2),
+        duracaoTratamentoDias: 23,
+      });
+      await createTestMedication(user.id, {
+        nome: "Longo",
+        dataInicio: subDays(new Date(), 5),
+        dataFim: subDays(new Date(), -6),
+        duracaoTratamentoDias: 12,
+      });
+      await createTestMedication(user.id, {
+        nome: "Encerrado",
+        dataInicio: subDays(new Date(), 20),
+        dataFim: subDays(new Date(), 3),
+        duracaoTratamentoDias: 20,
+      });
 
-      const estoquesBaixos = await testPrisma.medicamento.findMany({
+      const tratamentosProximosDoFim = await testPrisma.medicamento.findMany({
         where: {
           usuarioId: user.id,
           ativo: true,
-          estoque: { not: null, lte: 10 },
+          dataFim: {
+            gte: new Date(new Date().setHours(0, 0, 0, 0)),
+            lte: subDays(new Date(), -7),
+          },
         },
       });
 
-      expect(estoquesBaixos).toHaveLength(2);
-      expect(estoquesBaixos.map((m) => m.nome)).toContain("Baixo");
-      expect(estoquesBaixos.map((m) => m.nome)).toContain("Crítico");
+      expect(tratamentosProximosDoFim).toHaveLength(2);
+      expect(tratamentosProximosDoFim.map((m) => m.nome)).toContain("Finalizando");
+      expect(tratamentosProximosDoFim.map((m) => m.nome)).toContain("Longo");
     });
 
     it("deve retornar histórico recente ordenado", async () => {

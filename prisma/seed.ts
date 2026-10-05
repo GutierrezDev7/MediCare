@@ -79,7 +79,8 @@ async function main() {
       dosagem: "50mg",
       frequencia: "24h",
       diasAtras: 60,
-      estoque: 28,
+      duracaoTratamentoDias: 120,
+      tipoMedicamento: "ENCAPSULADO" as const,
       cor: "#10b981",
       instrucoes: "Tomar pela manhã em jejum",
       horaBase: 8,
@@ -89,7 +90,8 @@ async function main() {
       dosagem: "850mg",
       frequencia: "12h",
       diasAtras: 45,
-      estoque: 50,
+      duracaoTratamentoDias: 90,
+      tipoMedicamento: "ENCAPSULADO" as const,
       cor: "#0ea5e9",
       instrucoes: "Tomar após as refeições",
       horaBase: 8,
@@ -99,7 +101,8 @@ async function main() {
       dosagem: "20mg",
       frequencia: "24h",
       diasAtras: 90,
-      estoque: 15,
+      duracaoTratamentoDias: 120,
+      tipoMedicamento: "ENCAPSULADO" as const,
       cor: "#8b5cf6",
       instrucoes: "Tomar à noite",
       horaBase: 22,
@@ -109,7 +112,8 @@ async function main() {
       dosagem: "2000UI",
       frequencia: "24h",
       diasAtras: 30,
-      estoque: 60,
+      duracaoTratamentoDias: 60,
+      tipoMedicamento: "GOTA" as const,
       cor: "#f59e0b",
       instrucoes: "Tomar com o almoço",
       horaBase: 12,
@@ -119,24 +123,28 @@ async function main() {
       dosagem: "1000mg",
       frequencia: "12h",
       diasAtras: 15,
-      estoque: 45,
+      duracaoTratamentoDias: 45,
+      tipoMedicamento: "ENCAPSULADO" as const,
       cor: "#f43f5e",
       instrucoes: null,
       horaBase: 9,
     },
   ];
 
-  const createdMeds: { med: { id: number; frequencia: string; estoque: number | null }; config: (typeof medsConfig)[0] }[] = [];
+  const createdMeds: { med: { id: number; frequencia: string }; config: (typeof medsConfig)[0] }[] = [];
 
   for (const cfg of medsConfig) {
+    const dataInicio = subDays(now, cfg.diasAtras);
     const med = await prisma.medicamento.create({
       data: {
         usuarioId: maria.id,
         nome: cfg.nome,
         dosagem: cfg.dosagem,
         frequencia: cfg.frequencia,
-        dataInicio: subDays(now, cfg.diasAtras),
-        estoque: cfg.estoque,
+        dataInicio,
+        dataFim: addDays(dataInicio, cfg.duracaoTratamentoDias - 1),
+        duracaoTratamentoDias: cfg.duracaoTratamentoDias,
+        tipoMedicamento: cfg.tipoMedicamento,
         cor: cfg.cor,
         instrucoes: cfg.instrucoes,
         ativo: true,
@@ -154,7 +162,9 @@ async function main() {
       dosagem: "75mcg",
       frequencia: "24h",
       dataInicio: subDays(now, 120),
-      estoque: 20,
+      dataFim: addDays(subDays(now, 120), 179),
+      duracaoTratamentoDias: 180,
+      tipoMedicamento: "ENCAPSULADO",
       cor: "#06b6d4",
       instrucoes: "Tomar em jejum, 30min antes do café",
       ativo: true,
@@ -203,7 +213,7 @@ async function main() {
             "Esqueci de tomar",
             "Estava fora de casa",
             "Efeito colateral",
-            "Sem estoque",
+            "Tratamento pausado no horário",
             null,
           ];
           obs = reasons[Math.floor(Math.random() * reasons.length)];

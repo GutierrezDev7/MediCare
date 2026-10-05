@@ -1,20 +1,24 @@
 import { prisma } from "../lib/prisma";
 import { medicamentoSchema, medicamentoUpdateSchema } from "../lib/validations";
-import { addHours, addDays } from "date-fns";
+import { addHours, addDays, startOfDay } from "date-fns";
+
+function calculateTreatmentEndDate(dataInicio: Date, duracaoTratamentoDias: number) {
+  return startOfDay(addDays(dataInicio, Math.max(duracaoTratamentoDias - 1, 0)));
+}
 
 function generateReminders(
   medicamentoId: number,
   frequencia: string,
   dataInicio: Date,
-  dataFim?: Date | null
+  duracaoTratamentoDias: number
 ) {
   const match = frequencia.match(/(\d+)h/);
   const hours = match ? parseInt(match[1]) : 24;
   const reminders: { medicamentoId: number; horario: Date }[] = [];
-  const horizon = dataFim || addDays(new Date(), 30);
+  const horizon = addDays(dataInicio, duracaoTratamentoDias);
   let nextTime = new Date(dataInicio);
 
-  while (nextTime <= horizon && reminders.length < 1000) {
+  while (nextTime < horizon) {
     if (nextTime >= new Date(Date.now() - 24 * 60 * 60 * 1000)) {
       reminders.push({ medicamentoId, horario: new Date(nextTime) });
     }
@@ -56,8 +60,9 @@ export class MedicationService {
         dosagem: data.dosagem,
         frequencia: data.frequencia,
         dataInicio: new Date(data.dataInicio),
-        dataFim: data.dataFim ? new Date(data.dataFim) : null,
-        estoque: data.estoque ?? null,
+        dataFim: calculateTreatmentEndDate(new Date(data.dataInicio), data.duracaoTratamentoDias),
+        duracaoTratamentoDias: data.duracaoTratamentoDias,
+        tipoMedicamento: data.tipoMedicamento,
         cor: data.cor ?? null,
         instrucoes: data.instrucoes ?? null,
         ativo: data.ativo,
@@ -67,8 +72,8 @@ export class MedicationService {
     const reminders = generateReminders(
       medication.id,
       medication.frequencia,
-      medication.dataInicio,
-      medication.dataFim
+      new Date(data.dataInicio),
+      medication.duracaoTratamentoDias
     );
 
     if (reminders.length > 0) {
@@ -97,6 +102,9 @@ export class MedicationService {
     }
 
     const data = parsed.data;
+    const nextStartDate = data.dataInicio !== undefined ? new Date(data.dataInicio) : existing.dataInicio;
+    const nextDuration =
+      data.duracaoTratamentoDias !== undefined ? data.duracaoTratamentoDias : existing.duracaoTratamentoDias;
 
     const updated = await prisma.medicamento.update({
       where: { id: medicamentoId },
@@ -104,21 +112,29 @@ export class MedicationService {
         ...(data.nome !== undefined && { nome: data.nome }),
         ...(data.dosagem !== undefined && { dosagem: data.dosagem }),
         ...(data.frequencia !== undefined && { frequencia: data.frequencia }),
-        ...(data.dataInicio !== undefined && { dataInicio: new Date(data.dataInicio) }),
-        ...(data.dataFim !== undefined && { dataFim: data.dataFim ? new Date(data.dataFim) : null }),
-        ...(data.estoque !== undefined && { estoque: data.estoque }),
+        ...(data.dataInicio !== undefined && { dataInicio: nextStartDate }),
+        ...(data.duracaoTratamentoDias !== undefined && {
+          duracaoTratamentoDias: data.duracaoTratamentoDias,
+        }),
+        dataFim: calculateTreatmentEndDate(nextStartDate, nextDuration),
+        ...(data.tipoMedicamento !== undefined && { tipoMedicamento: data.tipoMedicamento }),
         ...(data.cor !== undefined && { cor: data.cor }),
         ...(data.instrucoes !== undefined && { instrucoes: data.instrucoes }),
         ...(data.ativo !== undefined && { ativo: data.ativo }),
       },
     });
 
-    if (data.frequencia || data.dataInicio || data.dataFim) {
+    if (data.frequencia || data.dataInicio || data.duracaoTratamentoDias) {
       await prisma.lembrete.deleteMany({
-        where: { medicamentoId, status: "PENDENTE", horario: { gte: new Date() } },
+        where: { medicamentoId, status: "PENDENTE", notificacao: null, horario: { gte: new Date() } },
       });
 
-      const reminders = generateReminders(medicamentoId, updated.frequencia, updated.dataInicio, updated.dataFim);
+      const reminders = generateReminders(
+        medicamentoId,
+        updated.frequencia,
+        updated.dataInicio,
+        updated.duracaoTratamentoDias
+      );
       if (reminders.length > 0) {
         await prisma.lembrete.createMany({ data: reminders });
       }

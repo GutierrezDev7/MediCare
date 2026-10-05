@@ -54,15 +54,20 @@ export async function createTestMedication(
   usuarioId: number,
   overrides: Record<string, unknown> = {}
 ) {
+  const dataInicio = (overrides.dataInicio as Date) || new Date();
+  const duracaoTratamentoDias = (overrides.duracaoTratamentoDias as number) ?? 30;
+
   return testPrisma.medicamento.create({
     data: {
       usuarioId,
       nome: (overrides.nome as string) || "Losartana",
       dosagem: (overrides.dosagem as string) || "50mg",
       frequencia: (overrides.frequencia as string) || "24h",
-      dataInicio: (overrides.dataInicio as Date) || new Date(),
+      dataInicio,
+      dataFim: (overrides.dataFim as Date) || new Date(dataInicio.getTime() + (duracaoTratamentoDias - 1) * 24 * 60 * 60 * 1000),
+      duracaoTratamentoDias,
+      tipoMedicamento: (overrides.tipoMedicamento as "GOTA" | "ENCAPSULADO") || "ENCAPSULADO",
       ativo: overrides.ativo !== undefined ? (overrides.ativo as boolean) : true,
-      estoque: (overrides.estoque as number) ?? 30,
       cor: (overrides.cor as string) || "#10b981",
       instrucoes: (overrides.instrucoes as string) || "Tomar pela manhã",
     },

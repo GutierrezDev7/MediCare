@@ -26,6 +26,11 @@ enum StatusAdministracao {
   CANCELADO
 }
 
+enum TipoMedicamento {
+  GOTA
+  ENCAPSULADO
+}
+
 model Usuario {
   id             Int       @id @default(autoincrement())
   nome           String    @db.VarChar(100)
@@ -36,6 +41,8 @@ model Usuario {
   tipoPerfil     TipoPerfil @default(PACIENTE) @map("tipo_perfil")
   criadoEm       DateTime  @default(now()) @map("criado_em")
   atualizadoEm   DateTime  @updatedAt @map("atualizado_em")
+  whatsappNumero String?   @unique @map("whatsapp_numero") @db.VarChar(16)
+  whatsappConsentimentoEm DateTime? @map("whatsapp_consentimento_em")
 
   medicamentos    Medicamento[]
   historicos      Historico[]
@@ -61,18 +68,19 @@ model CuidadorPaciente {
 }
 
 model Medicamento {
-  id         Int       @id @default(autoincrement())
-  usuarioId  Int       @map("usuario_id")
-  nome       String    @db.VarChar(100)
-  dosagem    String    @db.VarChar(50)
-  frequencia String    @db.VarChar(20)
-  dataInicio DateTime  @map("data_inicio") @db.Date
-  dataFim    DateTime? @map("data_fim") @db.Date
-  estoque    Int?
-  cor        String?   @db.VarChar(20)
-  instrucoes String?   @db.VarChar(255)
-  ativo      Boolean   @default(true)
-  criadoEm   DateTime  @default(now()) @map("criado_em")
+  id                    Int             @id @default(autoincrement())
+  usuarioId             Int             @map("usuario_id")
+  nome                  String          @db.VarChar(100)
+  dosagem               String          @db.VarChar(50)
+  frequencia            String          @db.VarChar(20)
+  dataInicio            DateTime        @map("data_inicio")
+  dataFim               DateTime?       @map("data_fim") @db.Date
+  duracaoTratamentoDias Int             @map("duracao_tratamento_dias")
+  tipoMedicamento       TipoMedicamento @map("tipo_medicamento")
+  cor                   String?         @db.VarChar(20)
+  instrucoes            String?         @db.VarChar(255)
+  ativo                 Boolean         @default(true)
+  criadoEm              DateTime        @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
 
   usuario    Usuario    @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
@@ -92,7 +100,11 @@ model Lembrete {
   atualizadoEm   DateTime       @updatedAt @map("atualizado_em")
 
   medicamento Medicamento @relation(fields: [medicamentoId], references: [id], onDelete: Cascade)
+  notificacao Notificacao?
+  historico Historico?
 
+  @@index([status, horario])
+  @@index([medicamentoId, horario])
   @@map("lembretes")
 }
 
@@ -104,11 +116,53 @@ model Historico {
   statusAdministracao StatusAdministracao   @map("status_administracao")
   observacao          String?              @db.Text
   criadoEm            DateTime             @default(now()) @map("criado_em")
+  lembreteId          Int?                 @unique @map("lembrete_id")
+  lembrete            Lembrete?            @relation(fields: [lembreteId], references: [id], onDelete: SetNull)
 
   usuario     Usuario     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   medicamento Medicamento @relation(fields: [medicamentoId], references: [id], onDelete: Cascade)
 
   @@map("historicos")
+}
+
+enum EstadoNotificacao {
+  ENVIANDO
+  AGUARDANDO
+  RESPONDIDA
+  EXPIRADA
+  FALHOU
+  INCERTA
+  CANCELADA
+}
+
+model Notificacao {
+  id String @id @default(uuid())
+  lembreteId Int @unique @map("lembrete_id")
+  lembrete Lembrete @relation(fields: [lembreteId], references: [id], onDelete: Cascade)
+  destinatario String @db.VarChar(16)
+  estado EstadoNotificacao @default(ENVIANDO)
+  providerId String? @unique @map("provider_id")
+  enviadoEm DateTime? @map("enviado_em")
+  expiraEm DateTime? @map("expira_em")
+  criadoEm DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+  eventos EventoNotificacao[]
+
+  @@index([estado, expiraEm])
+  @@map("notificacoes")
+}
+
+model EventoNotificacao {
+  id String @id @default(uuid())
+  notificacaoId String @map("notificacao_id")
+  notificacao Notificacao @relation(fields: [notificacaoId], references: [id], onDelete: Cascade)
+  chave String @unique
+  tipo String @db.VarChar(50)
+  detalhe String? @db.VarChar(255)
+  criadoEm DateTime @default(now()) @map("criado_em")
+
+  @@index([notificacaoId, criadoEm])
+  @@map("eventos_notificacao")
 }
 
 model Relatorio {

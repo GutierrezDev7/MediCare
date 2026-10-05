@@ -5,7 +5,8 @@ export interface Medication {
   frequency: string;
   active: boolean;
   color?: string;
-  stock?: number;
+  treatmentDurationDays: number;
+  medicationType: 'GOTA' | 'ENCAPSULADO';
   instructions?: string;
   startDate: Date;
   endDate?: Date;

@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma";
+import { NotificationService } from "./notification.service";
 
 export class LogService {
   static async list(
@@ -36,11 +37,12 @@ export class LogService {
       prisma.lembrete.findMany({
         where,
         include: {
+          historico: { select: { dataHora: true, observacao: true } },
           medicamento: {
             select: { id: true, nome: true, dosagem: true, cor: true },
           },
         },
-        orderBy: { horario: "desc" },
+        orderBy: [{ horario: "desc" }, { id: "desc" }],
         take: limit,
         skip: offset,
       }),
@@ -51,62 +53,10 @@ export class LogService {
   }
 
   static async markAsTaken(userId: number, lembreteId: number) {
-    const lembrete = await prisma.lembrete.findUnique({
-      where: { id: lembreteId },
-      include: { medicamento: true },
-    });
-
-    if (!lembrete) return { error: "Lembrete não encontrado", status: 404 };
-    if (lembrete.medicamento.usuarioId !== userId) return { error: "Acesso negado", status: 403 };
-
-    const updated = await prisma.lembrete.update({
-      where: { id: lembreteId },
-      data: { status: "CONFIRMADO" },
-    });
-
-    await prisma.historico.create({
-      data: {
-        usuarioId: userId,
-        medicamentoId: lembrete.medicamentoId,
-        dataHora: new Date(),
-        statusAdministracao: "ADMINISTRADO",
-      },
-    });
-
-    if (lembrete.medicamento.estoque && lembrete.medicamento.estoque > 0) {
-      await prisma.medicamento.update({
-        where: { id: lembrete.medicamentoId },
-        data: { estoque: lembrete.medicamento.estoque - 1 },
-      });
-    }
-
-    return { data: { log: updated, message: "Dose marcada como tomada" }, status: 200 };
+    return new NotificationService().manual(userId, lembreteId, true);
   }
 
   static async markAsSkipped(userId: number, lembreteId: number, observacao?: string) {
-    const lembrete = await prisma.lembrete.findUnique({
-      where: { id: lembreteId },
-      include: { medicamento: true },
-    });
-
-    if (!lembrete) return { error: "Lembrete não encontrado", status: 404 };
-    if (lembrete.medicamento.usuarioId !== userId) return { error: "Acesso negado", status: 403 };
-
-    const updated = await prisma.lembrete.update({
-      where: { id: lembreteId },
-      data: { status: "IGNORADO" },
-    });
-
-    await prisma.historico.create({
-      data: {
-        usuarioId: userId,
-        medicamentoId: lembrete.medicamentoId,
-        dataHora: new Date(),
-        statusAdministracao: "NAO_ADMINISTRADO",
-        observacao: observacao || null,
-      },
-    });
-
-    return { data: { log: updated, message: "Dose pulada" }, status: 200 };
+    return new NotificationService().manual(userId, lembreteId, false, observacao);
   }
 }

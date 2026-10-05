@@ -30,7 +30,9 @@ describe("Módulo 2 - Medicamentos", () => {
           dosagem: "50mg",
           frequencia: "24h",
           dataInicio: new Date("2026-01-01"),
-          estoque: 30,
+          dataFim: new Date("2026-01-30"),
+          duracaoTratamentoDias: 30,
+          tipoMedicamento: "ENCAPSULADO",
           cor: "#10b981",
           instrucoes: "Tomar pela manhã em jejum",
           ativo: true,
@@ -41,12 +43,13 @@ describe("Módulo 2 - Medicamentos", () => {
       expect(med.nome).toBe("Losartana");
       expect(med.dosagem).toBe("50mg");
       expect(med.frequencia).toBe("24h");
-      expect(med.estoque).toBe(30);
+      expect(med.duracaoTratamentoDias).toBe(30);
+      expect(med.tipoMedicamento).toBe("ENCAPSULADO");
       expect(med.ativo).toBe(true);
       expect(med.usuarioId).toBe(user.id);
     });
 
-    it("deve criar medicamento com campos opcionais null", async () => {
+    it("deve criar medicamento com campos opcionais null e obrigatórios preenchidos", async () => {
       const user = await createTestUser({ email: "med2@test.com" });
 
       const med = await testPrisma.medicamento.create({
@@ -56,13 +59,17 @@ describe("Módulo 2 - Medicamentos", () => {
           dosagem: "2000UI",
           frequencia: "24h",
           dataInicio: new Date(),
+          dataFim: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+          duracaoTratamentoDias: 15,
+          tipoMedicamento: "GOTA",
         },
       });
 
-      expect(med.estoque).toBeNull();
       expect(med.cor).toBeNull();
       expect(med.instrucoes).toBeNull();
-      expect(med.dataFim).toBeNull();
+      expect(med.duracaoTratamentoDias).toBe(15);
+      expect(med.tipoMedicamento).toBe("GOTA");
+      expect(med.dataFim).not.toBeNull();
       expect(med.ativo).toBe(true);
     });
 
@@ -118,13 +125,15 @@ describe("Módulo 2 - Medicamentos", () => {
         data: {
           nome: "Losartana Potássica",
           dosagem: "100mg",
-          estoque: 60,
+          duracaoTratamentoDias: 60,
+          tipoMedicamento: "GOTA",
         },
       });
 
       expect(updated.nome).toBe("Losartana Potássica");
       expect(updated.dosagem).toBe("100mg");
-      expect(updated.estoque).toBe(60);
+      expect(updated.duracaoTratamentoDias).toBe(60);
+      expect(updated.tipoMedicamento).toBe("GOTA");
       expect(updated.frequencia).toBe("24h");
     });
 

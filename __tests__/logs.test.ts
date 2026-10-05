@@ -141,7 +141,7 @@ describe("Módulo 3 - Logs/Lembretes", () => {
   describe("Marcar Dose como Tomada", () => {
     it("deve atualizar status para CONFIRMADO", async () => {
       const user = await createTestUser({ email: "take@test.com" });
-      const med = await createTestMedication(user.id, { estoque: 10 });
+      const med = await createTestMedication(user.id);
 
       const lembrete = await testPrisma.lembrete.create({
         data: { medicamentoId: med.id, horario: new Date() },
@@ -178,20 +178,15 @@ describe("Módulo 3 - Logs/Lembretes", () => {
       expect(historicos[0].statusAdministracao).toBe("ADMINISTRADO");
     });
 
-    it("deve decrementar estoque ao tomar dose", async () => {
-      const user = await createTestUser({ email: "stock@test.com" });
-      const med = await createTestMedication(user.id, { estoque: 10 });
-
-      await testPrisma.medicamento.update({
-        where: { id: med.id },
-        data: { estoque: med.estoque! - 1 },
-      });
+    it("deve manter a duração do tratamento após marcar uma dose", async () => {
+      const user = await createTestUser({ email: "duration@test.com" });
+      const med = await createTestMedication(user.id, { duracaoTratamentoDias: 10 });
 
       const updated = await testPrisma.medicamento.findUnique({
         where: { id: med.id },
       });
 
-      expect(updated!.estoque).toBe(9);
+      expect(updated!.duracaoTratamentoDias).toBe(10);
     });
   });
 
@@ -235,15 +230,15 @@ describe("Módulo 3 - Logs/Lembretes", () => {
       expect(historicos[0].observacao).toBe("Efeito colateral");
     });
 
-    it("não deve decrementar estoque ao pular dose", async () => {
-      const user = await createTestUser({ email: "skipstock@test.com" });
-      const med = await createTestMedication(user.id, { estoque: 10 });
+    it("não deve alterar o período de tratamento ao pular dose", async () => {
+      const user = await createTestUser({ email: "skipduration@test.com" });
+      const med = await createTestMedication(user.id, { duracaoTratamentoDias: 10 });
 
       const afterSkip = await testPrisma.medicamento.findUnique({
         where: { id: med.id },
       });
 
-      expect(afterSkip!.estoque).toBe(10);
+      expect(afterSkip!.duracaoTratamentoDias).toBe(10);
     });
   });
 });

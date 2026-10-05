@@ -1,5 +1,5 @@
 import { prisma } from "../lib/prisma";
-import { subDays, startOfDay, endOfDay } from "date-fns";
+import { addDays, subDays, startOfDay, endOfDay } from "date-fns";
 
 export class ReportService {
   static async getAdherence(
@@ -58,12 +58,13 @@ export class ReportService {
     const todayStart = startOfDay(today);
     const todayEnd = endOfDay(today);
     const weekAgo = subDays(today, 7);
+    const endingSoon = endOfDay(addDays(today, 7));
 
     const [
       totalMedicamentos, medicamentosAtivos,
       lembretesHoje, confirmadosHoje,
       lembretesSemana, confirmadosSemana,
-      estoquesBaixos, historicoRecente,
+      tratamentosProximosDoFim, historicoRecente,
     ] = await Promise.all([
       prisma.medicamento.count({ where: { usuarioId: userId } }),
       prisma.medicamento.count({ where: { usuarioId: userId, ativo: true } }),
@@ -71,7 +72,22 @@ export class ReportService {
       prisma.lembrete.count({ where: { medicamento: { usuarioId: userId }, horario: { gte: todayStart, lte: todayEnd }, status: "CONFIRMADO" } }),
       prisma.lembrete.count({ where: { medicamento: { usuarioId: userId }, horario: { gte: weekAgo, lte: todayEnd } } }),
       prisma.lembrete.count({ where: { medicamento: { usuarioId: userId }, horario: { gte: weekAgo, lte: todayEnd }, status: "CONFIRMADO" } }),
-      prisma.medicamento.findMany({ where: { usuarioId: userId, ativo: true, estoque: { not: null, lte: 10 } }, select: { id: true, nome: true, estoque: true, cor: true } }),
+      prisma.medicamento.findMany({
+        where: {
+          usuarioId: userId,
+          ativo: true,
+          dataFim: { not: null, gte: todayStart, lte: endingSoon },
+        },
+        select: {
+          id: true,
+          nome: true,
+          dataFim: true,
+          duracaoTratamentoDias: true,
+          tipoMedicamento: true,
+          cor: true,
+        },
+        orderBy: { dataFim: "asc" },
+      }),
       prisma.historico.findMany({ where: { usuarioId: userId }, include: { medicamento: { select: { nome: true, cor: true } } }, orderBy: { dataHora: "desc" }, take: 10 }),
     ]);
 
@@ -94,7 +110,7 @@ export class ReportService {
           dosesHoje: { total: lembretesHoje, confirmadas: confirmadosHoje },
           dosesSemana: { total: lembretesSemana, confirmadas: confirmadosSemana },
         },
-        estoquesBaixos,
+        tratamentosProximosDoFim,
         proximasDoses,
         historicoRecente,
       },

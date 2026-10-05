@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LogService } from "@/backend/services/log.service";
 import { authenticateRequest, unauthorizedResponse } from "@/backend/lib/auth";
+import { logFilterSchema } from "@/backend/lib/validations";
 
 export async function GET(request: NextRequest) {
   try {
@@ -9,13 +10,12 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
 
+    const parsed = logFilterSchema.safeParse(Object.fromEntries(searchParams));
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Filtros invalidos" }, { status: 400 });
+    }
     const result = await LogService.list(payload.userId, {
-      medicamentoId: searchParams.get("medicamentoId"),
-      status: searchParams.get("status"),
-      dataInicio: searchParams.get("dataInicio"),
-      dataFim: searchParams.get("dataFim"),
-      limit: parseInt(searchParams.get("limit") || "100"),
-      offset: parseInt(searchParams.get("offset") || "0"),
+      ...parsed.data, medicamentoId: parsed.data.medicamentoId?.toString(),
     });
 
     return NextResponse.json(result.data, { status: result.status });

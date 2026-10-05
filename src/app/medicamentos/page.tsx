@@ -18,10 +18,6 @@ export default function MedicationsPage() {
     setEditingMedication(undefined);
   };
 
-  const handleUpdateStock = (medication: Medication) => {
-    updateMedication(medication);
-  };
-
   return (
     <div className="space-y-6">
       <MedicationList
@@ -30,7 +26,6 @@ export default function MedicationsPage() {
         onEdit={handleEdit}
         onDelete={deleteMedication}
         onToggleActive={toggleMedicationActive}
-        onUpdateStock={handleUpdateStock}
         action={<AddMedicationDialog onAdd={addMedication} />}
       />
 

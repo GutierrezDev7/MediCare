@@ -34,6 +34,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { api } from '@/lib/api';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
+import { NotificationSettings } from '@/components/NotificationSettings';
 
 interface CaregiverLink {
   id: number;
@@ -319,6 +320,7 @@ export function SettingsView() {
 
         {/* Notificações */}
         <TabsContent value="notifications" className="space-y-4">
+          <NotificationSettings />
           <Card>
             <CardHeader className="px-4 pt-4 sm:px-6 sm:pt-6">
               <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
@@ -625,7 +627,7 @@ export function SettingsView() {
                   </SelectContent>
                 </Select>
                 <p className="text-sm text-muted-foreground">
-                  Controle o aplicativo usando comandos de voz (em breve)
+                  Navegue pelo sistema com comandos de voz compatíveis com navegadores modernos e leitores de tela.
                 </p>
               </div>
             </CardContent>
@@ -656,8 +658,7 @@ export function SettingsView() {
                   <Switch
                     checked={preferences.remoteMonitoring}
                     onCheckedChange={(checked) => updatePreferences({ remoteMonitoring: checked })}
-                    className="scale-125 sm:scale-100"
-                    className="data-[state=unchecked]:bg-gray-400 data-[state=checked]:bg-blue-600"
+                    className="scale-125 sm:scale-100 data-[state=unchecked]:bg-gray-400 data-[state=checked]:bg-blue-600"
                   />
                 </div>
 
@@ -745,9 +746,9 @@ export function SettingsView() {
 
                   <div className="flex items-center justify-between min-h-[44px]">
                     <div className="pr-4">
-                      <Label className="text-base">Alertas de Estoque Baixo</Label>
+                      <Label className="text-base">Alertas de Fim do Tratamento</Label>
                       <p className="text-sm text-muted-foreground">
-                        Notificar quando medicamentos precisarem ser repostos
+                        Notificar quando um tratamento estiver próximo do término
                       </p>
                     </div>
                     <Switch

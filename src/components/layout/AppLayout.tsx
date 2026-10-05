@@ -24,6 +24,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { HelpAssistant } from '@/components/HelpAssistant';
+import { VoiceCommandAssistant } from '@/components/VoiceCommandAssistant';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMedication } from '@/contexts/MedicationContext';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -113,6 +114,8 @@ export function AppLayout({ children }: AppLayoutProps) {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <VoiceCommandAssistant />
 
       {/* Sidebar - Desktop (Glassmorphism) */}
       <aside className="hidden lg:flex w-72 flex-col h-full z-10 p-4">

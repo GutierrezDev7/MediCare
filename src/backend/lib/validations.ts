@@ -17,10 +17,10 @@ export const loginSchema = z.object({
 export const medicamentoSchema = z.object({
   nome: z.string().min(1, "Nome é obrigatório").max(100),
   dosagem: z.string().min(1, "Dosagem é obrigatória").max(50),
-  frequencia: z.string().min(1, "Frequência é obrigatória").max(20),
-  dataInicio: z.string().min(1, "Data de início é obrigatória"),
-  dataFim: z.string().optional().nullable(),
-  estoque: z.number().int().min(0).optional().nullable(),
+  frequencia: z.enum(["4h", "6h", "8h", "12h", "24h"]),
+  dataInicio: z.string().datetime({ offset: true }),
+  duracaoTratamentoDias: z.number().int().min(1, "A duração deve ser de pelo menos 1 dia").max(365),
+  tipoMedicamento: z.enum(["GOTA", "ENCAPSULADO"]),
   cor: z.string().max(20).optional().nullable(),
   instrucoes: z.string().max(255).optional().nullable(),
   ativo: z.boolean().default(true),
@@ -29,12 +29,14 @@ export const medicamentoSchema = z.object({
 export const medicamentoUpdateSchema = medicamentoSchema.partial();
 
 export const logFilterSchema = z.object({
-  medicamentoId: z.coerce.number().int().optional(),
+  medicamentoId: z.coerce.number().int().positive().optional(),
   status: z
     .enum(["PENDENTE", "ENVIADO", "CONFIRMADO", "IGNORADO"])
     .optional(),
-  dataInicio: z.string().optional(),
-  dataFim: z.string().optional(),
+  dataInicio: z.string().refine((value) => Number.isFinite(Date.parse(value))).optional(),
+  dataFim: z.string().refine((value) => Number.isFinite(Date.parse(value))).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+  offset: z.coerce.number().int().min(0).max(1000000).default(0),
 });
 
 export const cuidadorSchema = z.object({
