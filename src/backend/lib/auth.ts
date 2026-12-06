@@ -2,9 +2,22 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || "fallback-secret-do-not-use-in-prod"
-);
+// Resolved lazily so `next build` does not require the secret, but a production
+// server without a strong JWT_SECRET refuses to sign or verify any token.
+let cachedSecret: Uint8Array | null = null;
+function getJwtSecret(): Uint8Array {
+  if (cachedSecret) return cachedSecret;
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("JWT_SECRET ausente ou fraco (mínimo 32 caracteres) em produção.");
+    }
+    cachedSecret = new TextEncoder().encode(secret || "fallback-secret-do-not-use-in-prod");
+    return cachedSecret;
+  }
+  cachedSecret = new TextEncoder().encode(secret);
+  return cachedSecret;
+}
 
 const TOKEN_NAME = "medicare_token";
 const TOKEN_EXPIRY = "7d";
@@ -20,11 +33,11 @@ export async function signToken(payload: JWTPayload): Promise<string> {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(TOKEN_EXPIRY)
-    .sign(JWT_SECRET);
+    .sign(getJwtSecret());
 }
 
 export async function verifyToken(token: string): Promise<JWTPayload> {
-  const { payload } = await jwtVerify(token, JWT_SECRET);
+  const { payload } = await jwtVerify(token, getJwtSecret());
   return payload as unknown as JWTPayload;
 }
 

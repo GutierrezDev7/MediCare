@@ -7,7 +7,7 @@ export async function DELETE(request: NextRequest) {
     const payload = await authenticateRequest(request);
     if (!payload) return unauthorizedResponse();
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const senha = body?.senha as string | undefined;
 
     if (!senha) {

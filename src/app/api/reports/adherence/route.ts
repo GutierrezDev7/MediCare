@@ -8,6 +8,13 @@ export async function GET(request: NextRequest) {
     if (!payload) return unauthorizedResponse();
 
     const { searchParams } = new URL(request.url);
+    const invalidDate = ["periodoInicio", "periodoFim"].some((key) => {
+      const value = searchParams.get(key);
+      return value !== null && !Number.isFinite(Date.parse(value));
+    });
+    if (invalidDate) {
+      return NextResponse.json({ error: "Período inválido" }, { status: 400 });
+    }
 
     const result = await ReportService.getAdherence(payload.userId, {
       days: parseInt(searchParams.get("days") || "30"),

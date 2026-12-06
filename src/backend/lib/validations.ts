@@ -5,7 +5,7 @@ export const registerSchema = z.object({
   email: z.string().email("Email inválido").max(100),
   senha: z.string().min(6, "Senha deve ter pelo menos 6 caracteres").max(100),
   telefone: z.string().max(15).optional().nullable(),
-  dataNascimento: z.string().optional().nullable(),
+  dataNascimento: z.string().refine((v) => v === "" || Number.isFinite(Date.parse(v)), "Data inválida").optional().nullable(),
   tipoPerfil: z.enum(["PACIENTE", "CUIDADOR"]).default("PACIENTE"),
 });
 
@@ -52,7 +52,7 @@ export const reportFilterSchema = z.object({
 export const profileUpdateSchema = z.object({
   nome: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").max(100),
   telefone: z.string().max(15).optional().nullable(),
-  dataNascimento: z.string().optional().nullable(),
+  dataNascimento: z.string().refine((v) => v === "" || Number.isFinite(Date.parse(v)), "Data inválida").optional().nullable(),
 });
 
 export const passwordChangeSchema = z.object({

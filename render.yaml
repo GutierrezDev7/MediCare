@@ -1,0 +1,49 @@
+# Render Blueprint: cria o banco PostgreSQL e o app Next.js (frontend + API).
+# Uso: Render Dashboard > New > Blueprint > selecione este repositório.
+databases:
+  - name: medicare-db
+    databaseName: medicare
+    user: medicare
+    plan: free
+    region: virginia # região do Render mais próxima do Brasil
+
+services:
+  - type: web
+    name: medicare
+    runtime: node
+    plan: free
+    region: virginia # mesma região do banco (conexão interna, mais rápida)
+    buildCommand: npm ci && npm run build
+    # As migrações rodam no start porque o build não acessa a rede interna do banco.
+    # `prisma migrate deploy` só aplica migrações pendentes; é seguro repetir.
+    startCommand: npm run db:deploy && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: medicare-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true # Render gera um segredo aleatório forte
+      - key: APP_ORIGIN
+        sync: false # preencha com a URL final, ex: https://medicare.onrender.com
+
+  # --- Opcional: notificações WhatsApp (worker é plano pago no Render) ---
+  # Descomente somente depois de configurar a API do WhatsApp (ver NOTIFICATIONS.md).
+  # - type: worker
+  #   name: medicare-notifications
+  #   runtime: node
+  #   plan: starter
+  #   region: virginia
+  #   buildCommand: npm ci
+  #   startCommand: npm run notifications:worker
+  #   envVars:
+  #     - key: NODE_VERSION
+  #       value: "22"
+  #     - key: DATABASE_URL
+  #       fromDatabase:
+  #         name: medicare-db
+  #         property: connectionString
+  #     - fromGroup: whatsapp

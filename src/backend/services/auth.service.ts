@@ -19,16 +19,25 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(senha, 12);
 
-    const user = await prisma.usuario.create({
-      data: {
-        nome,
-        email,
-        senha: hashedPassword,
-        telefone: telefone || null,
-        dataNascimento: dataNascimento ? new Date(dataNascimento) : null,
-        tipoPerfil,
-      },
-    });
+    let user;
+    try {
+      user = await prisma.usuario.create({
+        data: {
+          nome,
+          email,
+          senha: hashedPassword,
+          telefone: telefone || null,
+          dataNascimento: dataNascimento ? new Date(dataNascimento) : null,
+          tipoPerfil,
+        },
+      });
+    } catch (error) {
+      // Two simultaneous sign-ups with the same email: the unique index wins.
+      if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+        return { error: "Este email já está cadastrado", status: 400 };
+      }
+      throw error;
+    }
 
     const token = await signToken({
       userId: user.id,

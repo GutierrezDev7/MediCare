@@ -125,16 +125,24 @@ export class MedicationService {
     });
 
     if (data.frequencia || data.dataInicio || data.duracaoTratamentoDias) {
+      const now = new Date();
       await prisma.lembrete.deleteMany({
-        where: { medicamentoId, status: "PENDENTE", notificacao: null, horario: { gte: new Date() } },
+        where: { medicamentoId, status: "PENDENTE", notificacao: null, horario: { gte: now } },
       });
 
+      // Only regenerate the window that was deleted; past reminders were kept,
+      // so recreating them would duplicate doses in history and reports.
+      const existingFuture = await prisma.lembrete.findMany({
+        where: { medicamentoId, horario: { gte: now } },
+        select: { horario: true },
+      });
+      const taken = new Set(existingFuture.map((l) => l.horario.getTime()));
       const reminders = generateReminders(
         medicamentoId,
         updated.frequencia,
         updated.dataInicio,
         updated.duracaoTratamentoDias
-      );
+      ).filter((r) => r.horario >= now && !taken.has(r.horario.getTime()));
       if (reminders.length > 0) {
         await prisma.lembrete.createMany({ data: reminders });
       }
